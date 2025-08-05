@@ -104,6 +104,9 @@ type SignerOptions struct {
 	// through X-Amz-Security-Token. This is needed for variations of v4 that
 	// present the token elsewhere.
 	DisableSessionToken bool
+
+	// 控制是否自动包含content-length在签名中
+	IncludeContentLength bool
 }
 
 // Signer applies AWS v4 signing to given request. Use this to sign requests
@@ -115,7 +118,9 @@ type Signer struct {
 
 // NewSigner returns a new SigV4 Signer
 func NewSigner(optFns ...func(signer *SignerOptions)) *Signer {
-	options := SignerOptions{}
+	options := SignerOptions{
+		IncludeContentLength: true,
+	}
 
 	for _, fn := range optFns {
 		fn(&options)
@@ -138,6 +143,7 @@ type httpSigner struct {
 	DisableHeaderHoisting  bool
 	DisableURIPathEscaping bool
 	DisableSessionToken    bool
+	IncludeContentLength   bool // 新增：控制是否自动包含content-length在签名中
 }
 
 func (s *httpSigner) Build() (signedRequest, error) {
@@ -175,6 +181,7 @@ func (s *httpSigner) Build() (signedRequest, error) {
 		host = req.Host
 	}
 
+	fmt.Printf("content-length: %d\n", s.Request.ContentLength)
 	signedHeaders, signedHeadersStr, canonicalHeaderStr := s.buildCanonicalHeaders(host, v4Internal.IgnoredHeaders, unsignedHeaders, s.Request.ContentLength)
 
 	if s.IsPreSign {
@@ -288,6 +295,7 @@ func (s Signer) SignHTTP(ctx context.Context, credentials aws.Credentials, r *ht
 		DisableURIPathEscaping: options.DisableURIPathEscaping,
 		DisableSessionToken:    options.DisableSessionToken,
 		KeyDerivator:           s.keyDerivator,
+		IncludeContentLength:   options.IncludeContentLength, // 新增：控制是否自动包含content-length在签名中
 	}
 
 	signedRequest, err := signer.Build()
@@ -425,7 +433,7 @@ func (s *httpSigner) buildCanonicalHeaders(host string, rule v4Internal.Rule, he
 	signed[hostHeader] = append(signed[hostHeader], host)
 
 	const contentLengthHeader = "content-length"
-	if length > 0 {
+	if s.IncludeContentLength && length > 0 {
 		headers = append(headers, contentLengthHeader)
 		signed[contentLengthHeader] = append(signed[contentLengthHeader], strconv.FormatInt(length, 10))
 	}
